@@ -11,18 +11,30 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { Tooltip } from '@mui/material';
 import { sanitizeUrl } from '@perses-dev/components';
+import type { VariableStateMap } from '@perses-dev/components';
 import { replaceVariablesInString, useAllVariableValues } from '@perses-dev/plugin-system';
 import type { TimeSeries } from '@perses-dev/spec';
 import type { ReactElement } from 'react';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { useCanvasTheme } from '../../hooks/useCanvasTheme';
-import type { CanvasSpec, NodeSpec } from '../../model';
+import type { CanvasSpec, Menu, NodeSpec } from '../../model';
 import { colorFromThresholds, interpolateLabel } from '../../utils/panelUtils';
 import { NodeRenderer } from '../shared/NodeRenderer';
+import { ItemMenu } from './ItemMenu';
 
 const POINTER_STYLE = { cursor: 'pointer' };
+
+/**
+ * Expands dashboard variables in a url, then keeps it only if it is safe to follow. The check comes
+ * last because a variable can supply the scheme (e.g. javascript:).
+ */
+function resolveUrl(url: string | undefined, variableValues: VariableStateMap): string | undefined {
+  if (!url) return undefined;
+  return sanitizeUrl(replaceVariablesInString(url, variableValues)) || undefined;
+}
 
 interface PanelNodeProps {
   node: NodeSpec;
@@ -30,7 +42,9 @@ interface PanelNodeProps {
   rectProps: React.SVGProps<SVGRectElement>;
   labelOverride: string | undefined;
   fillOverride: string | undefined;
-  onNodeClick: (url: string) => void;
+  /** The node's url with dashboard variables interpolated, if it is safe to follow. */
+  href: string | undefined;
+  onOpenMenu: (menu: Menu, at: { x: number; y: number }, viaKeyboard?: boolean) => void;
 }
 
 function PanelNode({
@@ -39,19 +53,60 @@ function PanelNode({
   rectProps,
   labelOverride,
   fillOverride,
-  onNodeClick,
+  href,
+  onOpenMenu,
 }: PanelNodeProps): ReactElement {
-  const { url } = node;
-  const handleClick = useCallback((): void => {
-    if (url) onNodeClick(url);
-  }, [url, onNodeClick]);
+  const { menu } = node;
 
-  const groupProps = useMemo(
-    () => (url ? { onClick: handleClick, style: POINTER_STYLE } : undefined),
-    [url, handleClick],
+  const handleContextMenu = useCallback(
+    (event: React.MouseEvent): void => {
+      if (!menu?.items.length) return;
+      // Replace the browser menu: the item's own actions are what the user wants here.
+      event.preventDefault();
+      onOpenMenu(menu, { x: event.clientX, y: event.clientY });
+    },
+    [menu, onOpenMenu],
   );
 
-  return (
+  // Keyboard equivalent of the context menu: Shift+F10 or the Menu key (and Enter on a node that
+  // has no link to follow), opening at the node since there is no pointer position.
+  const handleKeyDown = useCallback(
+    (event: React.KeyboardEvent<SVGGElement>): void => {
+      if (!menu?.items.length) return;
+      const isMenuKey = event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
+      if (!isMenuKey && !(event.key === 'Enter' && href === undefined)) return;
+      event.preventDefault();
+      const box = event.currentTarget.getBoundingClientRect();
+      onOpenMenu(menu, { x: box.left + box.width / 2, y: box.top + box.height / 2 }, true);
+    },
+    [menu, href, onOpenMenu],
+  );
+
+  const hasMenu = !!menu?.items.length;
+  const groupProps = useMemo(() => {
+    if (href === undefined && !hasMenu && !node.tooltip) return undefined;
+    const props: React.SVGProps<SVGGElement> = {};
+    if (href !== undefined || hasMenu) {
+      props.onContextMenu = handleContextMenu;
+      props.style = POINTER_STYLE;
+    }
+    // A link is already a focus stop (the wrapping anchor). Otherwise a node with a menu or tooltip
+    // needs its own, with a name, so keyboard users can reach it and screen readers announce it.
+    if (href === undefined) {
+      props.tabIndex = 0;
+      props.role = hasMenu ? 'button' : 'img';
+      props['aria-label'] = labelOverride ?? node.label ?? node.id;
+      if (hasMenu) {
+        props['aria-haspopup'] = 'menu';
+        props.onKeyDown = handleKeyDown;
+      }
+    } else if (hasMenu) {
+      props.onKeyDown = handleKeyDown;
+    }
+    return props;
+  }, [href, hasMenu, node.tooltip, node.label, node.id, labelOverride, handleContextMenu, handleKeyDown]);
+
+  const rendered = (
     <NodeRenderer
       node={node}
       defaultFill={defaultFill}
@@ -60,6 +115,21 @@ function PanelNode({
       labelOverride={labelOverride}
       fillOverride={fillOverride}
     />
+  );
+
+  // A real anchor with no target: it opens in this tab, and the user can choose a new one
+  // (middle-click, Ctrl/Cmd-click, context menu), as well as hover preview.
+  const linked = href === undefined ? rendered : <a href={href}>{rendered}</a>;
+
+  // Only tooltipped nodes are wrapped, so nodes without one keep today's DOM exactly. The <g> is
+  // required: the tooltip attaches its listeners and a ref to its child, and NodeRenderer is a
+  // component, not a host element.
+  return node.tooltip ? (
+    <Tooltip title={node.tooltip} placement="top" describeChild>
+      <g>{linked}</g>
+    </Tooltip>
+  ) : (
+    linked
   );
 }
 
@@ -82,17 +152,24 @@ export function PanelNodeLayer({
   const nodes = useMemo(() => spec.nodes ?? [], [spec.nodes]);
   const variableValues = useAllVariableValues();
   const { connection: fallbackColor, nodeDefaultFill } = useCanvasTheme();
+  const [menu, setMenu] = useState<{
+    menu: Menu;
+    at: { x: number; y: number };
+    viaKeyboard: boolean;
+  } | null>(null);
 
-  const handleNodeClick = useCallback(
-    (url: string) => {
-      // The URL is verified once interpolated, as a variable can provide its scheme (e.g. javascript:).
-      const href = sanitizeUrl(replaceVariablesInString(url, variableValues));
-      if (href) {
-        window.open(href, '_blank', 'noopener,noreferrer');
-      }
+  const handleOpenMenu = useCallback(
+    (nodeMenu: Menu, at: { x: number; y: number }, viaKeyboard = false): void => {
+      const items = nodeMenu.items.map((item) => ({
+        ...item,
+        url: resolveUrl(item.url, variableValues),
+      }));
+      setMenu({ menu: { ...nodeMenu, items }, at, viaKeyboard });
     },
     [variableValues],
   );
+
+  const handleCloseMenu = useCallback((): void => setMenu(null), []);
 
   const rectProps = useMemo(() => ({ strokeWidth: 2 / k }), [k]);
 
@@ -117,6 +194,7 @@ export function PanelNodeLayer({
             fillOverride = colorFromThresholds(lastValue, spec.thresholds, paletteColors, fallbackColor);
           }
         }
+        const href = resolveUrl(node.url, variableValues);
         return (
           <PanelNode
             key={node.id}
@@ -125,10 +203,21 @@ export function PanelNodeLayer({
             rectProps={rectProps}
             labelOverride={labelOverride}
             fillOverride={fillOverride}
-            onNodeClick={handleNodeClick}
+            href={href}
+            onOpenMenu={handleOpenMenu}
           />
         );
       })}
+      {menu ? (
+        <ItemMenu
+          title={menu.menu.title}
+          items={menu.menu.items}
+          anchor={menu.at}
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- focuses the menu for keyboard users only
+          autoFocus={menu.viaKeyboard}
+          onClose={handleCloseMenu}
+        />
+      ) : null}
     </>
   );
 }
