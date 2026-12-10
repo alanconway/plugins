@@ -5,6 +5,10 @@ and images. Nodes and edges can be colored by query-bound thresholds, labeled wi
 and (for edges) scaled in thickness by value. It is a general-purpose diagramming panel —
 weathermap-style network diagrams are one common use case.
 
+Graphs can also carry presentation reported by the data itself — a severity status, badges (such as
+counts), tooltips and a per-item context menu — and be laid out automatically as a directed
+top-down or left-to-right graph.
+
 For user-facing documentation — the data model and a runnable example — see the
 [Canvas docs](../docs/canvas/README.md).
 

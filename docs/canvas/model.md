@@ -93,7 +93,8 @@ badges:
 tooltip: <string> # Optional. Plain text shown on hover and keyboard focus
 menu:
 - <Menu Item specification> # Optional. Context menu, opened by right click
-# Passed to the host's link resolver. Never rendered.
+# Source-specific data carried for the embedding application. Never rendered; opaque to the panel
+# (a planned link-resolver extension point will turn it into links — see "Links" below).
 attributes: <map[string]any> # Optional
 ```
 
@@ -113,12 +114,24 @@ badges:
 - <Badge specification> # Optional
 # Offered as a copy-to-clipboard action. Such an entry is shown with a copy icon.
 copyText: <string> # Optional
-# Passed to the host's link resolver. Never rendered.
+# Source-specific data carried for the embedding application; see "Links" below.
 attributes: <map[string]any> # Optional
 ```
 
-An entry is a link when the host resolves one for it, copies when it has `copyText`, and is
-otherwise shown disabled.
+An entry copies when it has `copyText`, and is otherwise shown disabled. Links resolved from
+`attributes` are a planned follow-up (see "Links" below).
+
+## Links
+
+Navigation today comes from authored configuration: a node's `url` (opened on click, with any
+`{{variable}}` interpolated, and rejected unless it uses a safe scheme). The `attributes` maps on
+nodes, edges and menu items are different: they are source-specific data carried through for the
+**embedding application** — the host that renders the Perses dashboard — and the panel never
+interprets them. A planned link-resolver extension point will let a host turn `attributes` into
+real links (rendered as ordinary `<a>` elements, so hover preview, middle-click and
+open-in-new-tab all work); until it lands, `attributes` are inert and only authored `url`s
+navigate. In a standalone Perses server there is no embedding application, so even after it
+lands, data-driven navigation appears only when one is present.
 
 ## Edge specification
 
@@ -144,7 +157,7 @@ targetQueryIndex: <number> # Optional. Must be >= 0
 # Static caption from the data, shown instead of the interpolated sourceLabelTemplate.
 label: <string> # Optional
 tooltip: <string> # Optional. Plain text shown on hover and keyboard focus
-# Passed to the host's link resolver. Never rendered.
+# Source-specific data carried for the embedding application; see "Links" below.
 attributes: <map[string]any> # Optional
 # Captions near each end. Support {{label}} / {{value}} templates.
 sourceLabelTemplate: <string> # Optional
@@ -363,4 +376,78 @@ spec:
     edgeSourceLabel: source
     edgeTargetLabel: target
     edgeLabelTemplate: "{{value}}"
+```
+
+### Data-reported decorations and a layered layout
+
+Presentation reported by the data itself — severity, counts, tooltips and per-item menus — over a
+directed graph laid out top-down. None of it uses the query-bound threshold pipeline. A node with no
+`menu` (here `ReplicaSet`) opens nothing; its `tooltip` explains why. Several relations between the
+same pair of nodes are merged by the source into one edge, whose `label` and `tooltip` list them.
+
+```yaml
+kind: Canvas
+spec:
+  layout:
+    kind: top-down
+  nodes:
+    - id: Deployment
+      kind: icon
+      icon: Server
+      width: 48
+      height: 48
+      position: { x: 0, y: 0 }
+      label: Deployment
+      badges:
+        - text: start
+        - text: "1"
+      menu:
+        - id: all
+          label: All deployments
+          badges:
+            - text: "1"
+    - id: ReplicaSet
+      kind: icon
+      icon: Server
+      width: 48
+      height: 48
+      position: { x: 0, y: 0 }
+      label: ReplicaSet
+      tooltip: Not available for this selection
+    - id: Pod
+      kind: icon
+      icon: Server
+      width: 48
+      height: 48
+      position: { x: 0, y: 0 }
+      label: Pod
+      status: warning
+      tooltip: 17 results, 2 warning
+      badges:
+        - text: 2/17
+          status: warning
+      menu:
+        - id: in-namespace
+          label: Pods in namespace
+          badges:
+            - text: "17"
+        - id: copy
+          label: Copy selector
+          copyText: pod{namespace="demo"}
+    - id: Alert
+      kind: icon
+      icon: Server
+      width: 48
+      height: 48
+      position: { x: 0, y: 0 }
+      label: Alert
+      status: error
+      badges:
+        - text: "4"
+          status: error
+        - text: goal
+  edges:
+    - { id: e1, source: Deployment, target: ReplicaSet, label: owns }
+    - { id: e2, source: ReplicaSet, target: Pod, label: owns }
+    - { id: e3, source: Pod, target: Alert, label: alerts on, tooltip: "alerts on, silenced by" }
 ```

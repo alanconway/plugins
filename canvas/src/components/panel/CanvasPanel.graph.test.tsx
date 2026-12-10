@@ -62,12 +62,17 @@ function node(id: string, extra: Partial<NodeSpec> = {}): NodeSpec {
 
 const nodes: NodeSpec[] = [
   node('Deployment', {
-    badges: [{ text: '1' }],
+    badges: [{ text: '1' }, { text: 'start' }],
     tooltip: '1 result',
     attributes: { selector: 'deployment' },
     menu: [{ id: 'd-1', label: 'All deployments', badges: [{ text: '1' }], attributes: { selector: 'deployment' } }],
   }),
-  node('ReplicaSet', { badges: [{ text: '3' }], attributes: { selector: 'replicaset' } }),
+  node('ReplicaSet', {
+    badges: [{ text: '3' }],
+    tooltip: '3 results',
+    attributes: { selector: 'replicaset' },
+    // No menu, no url: an unavailable item. It must render inert — hovering shows the reason.
+  }),
   node('Pod', {
     status: 'warning',
     badges: [{ text: '2/17', status: 'warning' }],
@@ -81,7 +86,7 @@ const nodes: NodeSpec[] = [
   node('Event', { status: 'info', badges: [{ text: '42', status: 'info' }], attributes: { selector: 'event' } }),
   node('Alert', {
     status: 'error',
-    badges: [{ text: '4', status: 'error' }],
+    badges: [{ text: '4', status: 'error' }, { text: 'goal' }],
     attributes: { selector: 'alert' },
     menu: [{ id: 'a-1', label: 'Firing alerts', attributes: { selector: 'alert' } }],
   }),
@@ -107,8 +112,8 @@ const edges: EdgeSpec[] = [
 
 const spec: CanvasSpec = { nodes, edges };
 
-function renderGraph(): void {
-  render(
+function renderGraph(): ReturnType<typeof render> {
+  return render(
     <ChartsProvider chartsTheme={testChartsTheme}>
       <CanvasPanel spec={spec} queryResults={[]} contentDimensions={{ width: 800, height: 600 }} />
     </ChartsProvider>,
@@ -119,14 +124,29 @@ function nodeLabel(id: string): HTMLElement {
   return screen.getAllByText(id)[0] as HTMLElement;
 }
 
+/** The translated group a rendered label sits inside, carrying the node's layout position. */
+function nodeGroup(id: string): Element {
+  const group = nodeLabel(id).closest('g[transform]');
+  if (!group) throw new Error(`no placed group for node ${id}`);
+  return group;
+}
+
+function translateY(g: Element): number {
+  const y = /translate\((?:-?[\d.]+),(-?[\d.]+)\)/.exec(g.getAttribute('transform') ?? '')?.[1];
+  if (y === undefined) throw new Error(`no translate transform on ${g.outerHTML}`);
+  return parseFloat(y);
+}
+
 describe('CanvasPanel with a data-shaped graph', () => {
-  it('renders every node with its badges', () => {
+  it('renders every node with its badges, including start and goal marks', () => {
     renderGraph();
     for (const kind of KINDS) {
       expect(nodeLabel(kind)).toBeTruthy();
     }
     expect(screen.getByText('2/17')).toBeTruthy();
     expect(screen.getByText('42')).toBeTruthy();
+    expect(screen.getByText('start')).toBeTruthy();
+    expect(screen.getByText('goal')).toBeTruthy();
   });
 
   it('renders every edge label, including both of a parallel pair', () => {
@@ -140,6 +160,38 @@ describe('CanvasPanel with a data-shaped graph', () => {
     renderGraph();
     fireEvent.contextMenu(nodeLabel('Pod'));
     await waitFor(() => expect(screen.getByRole('menuitem', { name: /Pods in namespace/ })).toBeTruthy());
+  });
+
+  it('does not open any menu for a node that has none', () => {
+    renderGraph();
+    fireEvent.contextMenu(nodeLabel('ReplicaSet'));
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('carries the tooltip of a node without a menu, the way an unavailable item explains itself', async () => {
+    renderGraph();
+    fireEvent.mouseOver(nodeGroup('ReplicaSet'));
+    await waitFor(() => expect(screen.getAllByText('3 results').length).toBeGreaterThan(0));
+  });
+
+  it('puts targets below sources under the top-down layout', () => {
+    render(
+      <ChartsProvider chartsTheme={testChartsTheme}>
+        <CanvasPanel
+          spec={{ nodes, edges, layout: { kind: 'top-down' } }}
+          queryResults={[]}
+          contentDimensions={{ width: 800, height: 600 }}
+        />
+      </ChartsProvider>,
+    );
+
+    // Deployment owns ReplicaSet owns Pod, and Pod reports events: each target sits a rank lower.
+    const [deployment, replicaSet, pod, event] = ['Deployment', 'ReplicaSet', 'Pod', 'Event'].map((id) =>
+      translateY(nodeGroup(id)),
+    ) as [number, number, number, number];
+    expect(deployment).toBeLessThan(replicaSet);
+    expect(replicaSet).toBeLessThan(pod);
+    expect(pod).toBeLessThan(event);
   });
 });
 
