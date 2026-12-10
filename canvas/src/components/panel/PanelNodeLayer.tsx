@@ -11,16 +11,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { Tooltip } from '@mui/material';
 import { sanitizeUrl } from '@perses-dev/components';
 import { replaceVariablesInString, useAllVariableValues } from '@perses-dev/plugin-system';
 import type { TimeSeries } from '@perses-dev/spec';
 import type { ReactElement } from 'react';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { useCanvasTheme } from '../../hooks/useCanvasTheme';
-import type { CanvasSpec, NodeSpec } from '../../model';
+import type { CanvasSpec, MenuItem, NodeSpec } from '../../model';
 import { colorFromThresholds, interpolateLabel } from '../../utils/panelUtils';
 import { NodeRenderer } from '../shared/NodeRenderer';
+import { ItemMenu } from './ItemMenu';
 
 const POINTER_STYLE = { cursor: 'pointer' };
 
@@ -30,7 +32,9 @@ interface PanelNodeProps {
   rectProps: React.SVGProps<SVGRectElement>;
   labelOverride: string | undefined;
   fillOverride: string | undefined;
-  onNodeClick: (url: string) => void;
+  /** The node's url with dashboard variables interpolated, if it is safe to follow. */
+  href: string | undefined;
+  onOpenMenu: (items: MenuItem[], at: { x: number; y: number }) => void;
 }
 
 function PanelNode({
@@ -39,19 +43,26 @@ function PanelNode({
   rectProps,
   labelOverride,
   fillOverride,
-  onNodeClick,
+  href,
+  onOpenMenu,
 }: PanelNodeProps): ReactElement {
-  const { url } = node;
-  const handleClick = useCallback((): void => {
-    if (url) onNodeClick(url);
-  }, [url, onNodeClick]);
+  const { menu } = node;
 
-  const groupProps = useMemo(
-    () => (url ? { onClick: handleClick, style: POINTER_STYLE } : undefined),
-    [url, handleClick],
+  const handleContextMenu = useCallback(
+    (event: React.MouseEvent): void => {
+      if (!menu?.length) return;
+      // Replace the browser menu: the item's own actions are what the user wants here.
+      event.preventDefault();
+      onOpenMenu(menu, { x: event.clientX, y: event.clientY });
+    },
+    [menu, onOpenMenu],
   );
 
-  return (
+  const groupProps = useMemo(() => {
+    return href !== undefined || menu?.length ? { onContextMenu: handleContextMenu, style: POINTER_STYLE } : undefined;
+  }, [href, menu, handleContextMenu]);
+
+  const rendered = (
     <NodeRenderer
       node={node}
       defaultFill={defaultFill}
@@ -60,6 +71,27 @@ function PanelNode({
       labelOverride={labelOverride}
       fillOverride={fillOverride}
     />
+  );
+
+  // A real anchor, so hover preview, middle-click and open-in-new-tab behave as users expect.
+  const linked =
+    href === undefined ? (
+      rendered
+    ) : (
+      <a href={href} target="_blank" rel="noopener noreferrer">
+        {rendered}
+      </a>
+    );
+
+  // Only tooltipped nodes are wrapped, so nodes without one keep today's DOM exactly. The <g> is
+  // required: the tooltip attaches its listeners and a ref to its child, and NodeRenderer is a
+  // component, not a host element.
+  return node.tooltip ? (
+    <Tooltip title={node.tooltip} placement="top" describeChild>
+      <g>{linked}</g>
+    </Tooltip>
+  ) : (
+    linked
   );
 }
 
@@ -82,17 +114,16 @@ export function PanelNodeLayer({
   const nodes = useMemo(() => spec.nodes ?? [], [spec.nodes]);
   const variableValues = useAllVariableValues();
   const { connection: fallbackColor, nodeDefaultFill } = useCanvasTheme();
+  const [menu, setMenu] = useState<{
+    items: MenuItem[];
+    at: { x: number; y: number };
+  } | null>(null);
 
-  const handleNodeClick = useCallback(
-    (url: string) => {
-      // The URL is verified once interpolated, as a variable can provide its scheme (e.g. javascript:).
-      const href = sanitizeUrl(replaceVariablesInString(url, variableValues));
-      if (href) {
-        window.open(href, '_blank', 'noopener,noreferrer');
-      }
-    },
-    [variableValues],
-  );
+  const handleOpenMenu = useCallback((items: MenuItem[], at: { x: number; y: number }): void => {
+    setMenu({ items, at });
+  }, []);
+
+  const handleCloseMenu = useCallback((): void => setMenu(null), []);
 
   const rectProps = useMemo(() => ({ strokeWidth: 2 / k }), [k]);
 
@@ -117,6 +148,10 @@ export function PanelNodeLayer({
             fillOverride = colorFromThresholds(lastValue, spec.thresholds, paletteColors, fallbackColor);
           }
         }
+        // The URL is verified once interpolated, as a variable can provide its scheme (e.g. javascript:).
+        const href = node.url
+          ? sanitizeUrl(replaceVariablesInString(node.url, variableValues)) || undefined
+          : undefined;
         return (
           <PanelNode
             key={node.id}
@@ -125,10 +160,12 @@ export function PanelNodeLayer({
             rectProps={rectProps}
             labelOverride={labelOverride}
             fillOverride={fillOverride}
-            onNodeClick={handleNodeClick}
+            href={href}
+            onOpenMenu={handleOpenMenu}
           />
         );
       })}
+      {menu ? <ItemMenu items={menu.items} anchor={menu.at} onClose={handleCloseMenu} /> : null}
     </>
   );
 }
