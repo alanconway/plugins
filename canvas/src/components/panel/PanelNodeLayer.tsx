@@ -20,6 +20,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { useCanvasTheme } from '../../hooks/useCanvasTheme';
 import type { CanvasSpec, MenuItem, NodeSpec } from '../../model';
+import { useItemHref } from '../../utils/itemLinks';
 import { colorFromThresholds, interpolateLabel } from '../../utils/panelUtils';
 import { NodeRenderer } from '../shared/NodeRenderer';
 import { ItemMenu } from './ItemMenu';
@@ -32,7 +33,7 @@ interface PanelNodeProps {
   rectProps: React.SVGProps<SVGRectElement>;
   labelOverride: string | undefined;
   fillOverride: string | undefined;
-  /** The node's url with dashboard variables interpolated, if it is safe to follow. */
+  /** The node's link: the host's resolution of it, else its own url, if that is safe to follow. */
   href: string | undefined;
   onOpenMenu: (items: MenuItem[], at: { x: number; y: number }) => void;
 }
@@ -125,6 +126,13 @@ export function PanelNodeLayer({
 
   const handleCloseMenu = useCallback((): void => setMenu(null), []);
 
+  const itemHref = useItemHref();
+  const hrefFor = useCallback(
+    (item: MenuItem): string | undefined =>
+      itemHref('menu-item', { id: item.id, label: item.label, attributes: item.attributes }),
+    [itemHref],
+  );
+
   const rectProps = useMemo(() => ({ strokeWidth: 2 / k }), [k]);
 
   return (
@@ -148,10 +156,11 @@ export function PanelNodeLayer({
             fillOverride = colorFromThresholds(lastValue, spec.thresholds, paletteColors, fallbackColor);
           }
         }
-        // The URL is verified once interpolated, as a variable can provide its scheme (e.g. javascript:).
-        const href = node.url
-          ? sanitizeUrl(replaceVariablesInString(node.url, variableValues)) || undefined
-          : undefined;
+        // The host's resolver wins; an authored url, verified once interpolated (a variable can
+        // provide its scheme, e.g. javascript:), is the fallback when it resolves nothing.
+        const href =
+          itemHref('node', { id: node.id, label: node.label, attributes: node.attributes }) ??
+          (node.url ? sanitizeUrl(replaceVariablesInString(node.url, variableValues)) || undefined : undefined);
         return (
           <PanelNode
             key={node.id}
@@ -165,7 +174,7 @@ export function PanelNodeLayer({
           />
         );
       })}
-      {menu ? <ItemMenu items={menu.items} anchor={menu.at} onClose={handleCloseMenu} /> : null}
+      {menu ? <ItemMenu items={menu.items} anchor={menu.at} hrefFor={hrefFor} onClose={handleCloseMenu} /> : null}
     </>
   );
 }

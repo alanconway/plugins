@@ -32,13 +32,14 @@ const STATUS_REGION_STYLE = {
 const MENU_ITEM_STYLE = { maxWidth: 420 } as const;
 // A disabled entry has pointer-events: none, which would also stop the label's title from showing.
 const LABEL_STYLE = { pointerEvents: 'auto' } as const;
-
-const COPY_ICON_STYLE = { ml: 1.5, opacity: 0.6 } as const;
+const COPY_ICON_STYLE = { ml: 1.5, opacity: 0.6, cursor: 'pointer' } as const;
 
 export interface ItemMenuProps {
   items: MenuItem[];
   /** Where to open, in client coordinates. `null` keeps the menu closed. */
   anchor: { x: number; y: number } | null;
+  /** The URL for an entry, as resolved by the host. */
+  hrefFor: (item: MenuItem) => string | undefined;
   onClose: () => void;
 }
 
@@ -59,11 +60,12 @@ function BadgeChips({ badges }: { badges: Badge[] }): ReactElement {
 }
 
 /**
- * Context menu for a graph item, listing the entries its data supplied. Entries copy on click when
- * they carry `copyText` and are otherwise inert: an entry the panel cannot act on must not look
- * clickable.
+ * Context menu for a graph item, listing the entries its data supplied. Left-clicking an entry
+ * navigates to the URL the host resolves for it; clicking its copy icon copies its `copyText`. An
+ * entry with `copyText` but no URL copies on any left click. Entries with neither are inert: an
+ * entry the host does not understand must not look clickable.
  */
-export function ItemMenu({ items, anchor, onClose }: ItemMenuProps): ReactElement | null {
+export function ItemMenu({ items, anchor, hrefFor, onClose }: ItemMenuProps): ReactElement | null {
   const [copied, setCopied] = useState(false);
 
   if (anchor === null) {
@@ -89,19 +91,43 @@ export function ItemMenu({ items, anchor, onClose }: ItemMenuProps): ReactElemen
       autoFocus={false}
       slotProps={{ list: { dense: true } }}
     >
-      {items.map(({ id, label, badges, copyText }) => (
-        <MuiMenuItem
-          key={id}
-          disabled={copyText === undefined}
-          sx={MENU_ITEM_STYLE}
-          onClick={copyText === undefined ? undefined : (): void => copy(copyText)}
-        >
-          {/* Long labels are cut off with an ellipsis; the native title shows them in full. */}
-          <ListItemText primary={label} sx={LABEL_STYLE} slotProps={{ primary: { noWrap: true, title: label } }} />
-          {badges?.length ? <BadgeChips badges={badges} /> : null}
-          {copyText === undefined ? null : <ContentCopy aria-hidden fontSize="small" sx={COPY_ICON_STYLE} />}
-        </MuiMenuItem>
-      ))}
+      {items.map((item) => {
+        const href = hrefFor(item);
+        const { copyText } = item;
+        return (
+          <MuiMenuItem
+            key={item.id}
+            component={href === undefined ? 'li' : 'a'}
+            href={href}
+            {...(href === undefined ? {} : { target: '_blank', rel: 'noopener noreferrer' })}
+            disabled={href === undefined && copyText === undefined}
+            sx={MENU_ITEM_STYLE}
+            // A link is followed by the anchor itself; an entry with nothing to link to copies.
+            onClick={href === undefined && copyText !== undefined ? (): void => copy(copyText) : onClose}
+          >
+            {/* Long labels are cut off with an ellipsis; the native title shows them in full. */}
+            <ListItemText
+              primary={item.label}
+              sx={LABEL_STYLE}
+              slotProps={{ primary: { noWrap: true, title: item.label } }}
+            />
+            {item.badges?.length ? <BadgeChips badges={item.badges} /> : null}
+            {copyText === undefined ? null : (
+              <ContentCopy
+                aria-hidden
+                fontSize="small"
+                sx={COPY_ICON_STYLE}
+                // The icon is the one place a left click copies rather than following the link.
+                onClick={(event: React.MouseEvent): void => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  copy(copyText);
+                }}
+              />
+            )}
+          </MuiMenuItem>
+        );
+      })}
       <Box component="output" aria-live="polite" sx={STATUS_REGION_STYLE}>
         {copied ? 'Copied' : ''}
       </Box>

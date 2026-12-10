@@ -13,6 +13,8 @@
 
 import { ChartsProvider, testChartsTheme } from '@perses-dev/components';
 import type { VariableStateMap } from '@perses-dev/components';
+import type { LinkableItem } from '@perses-dev/plugin-system';
+import { LinkResolverProvider } from '@perses-dev/plugin-system';
 import type * as PluginSystemModule from '@perses-dev/plugin-system';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
@@ -112,10 +114,17 @@ const edges: EdgeSpec[] = [
 
 const spec: CanvasSpec = { nodes, edges };
 
-function renderGraph(): ReturnType<typeof render> {
-  return render(
+function resolveLink(item: LinkableItem): string | undefined {
+  const selector = item.attributes?.selector;
+  return typeof selector === 'string' ? `/search?q=${selector}` : undefined;
+}
+
+function renderGraph(): void {
+  render(
     <ChartsProvider chartsTheme={testChartsTheme}>
-      <CanvasPanel spec={spec} queryResults={[]} contentDimensions={{ width: 800, height: 600 }} />
+      <LinkResolverProvider resolveLink={resolveLink}>
+        <CanvasPanel spec={spec} queryResults={[]} contentDimensions={{ width: 800, height: 600 }} />
+      </LinkResolverProvider>
     </ChartsProvider>,
   );
 }
@@ -156,10 +165,21 @@ describe('CanvasPanel with a data-shaped graph', () => {
     expect(screen.getAllByText('owns')).toHaveLength(2);
   });
 
+  it('links a node whose attributes the host understands', () => {
+    renderGraph();
+    expect(nodeLabel('Pod').closest('a')?.getAttribute('href')).toBe('/search?q=pod');
+  });
+
+  it('does not link a node the host declines', () => {
+    renderGraph();
+    expect(nodeLabel('Metric').closest('a')).toBeNull();
+  });
+
   it('opens a menu listing the item’s entries on right click', async () => {
     renderGraph();
     fireEvent.contextMenu(nodeLabel('Pod'));
     await waitFor(() => expect(screen.getByRole('menuitem', { name: /Pods in namespace/ })).toBeTruthy());
+    expect(screen.getByRole('menuitem', { name: /Pods in namespace/ }).getAttribute('href')).toBe('/search?q=pod');
   });
 
   it('does not open any menu for a node that has none', () => {

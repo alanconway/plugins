@@ -32,9 +32,18 @@ const items: MenuItem[] = [
 
 const anchor = { x: 10, y: 20 };
 
-function renderMenu(overrides: { items?: MenuItem[]; onClose?: () => void } = {}): { onClose: () => void } {
+function renderMenu(
+  overrides: { items?: MenuItem[]; hrefFor?: (item: MenuItem) => string | undefined; onClose?: () => void } = {},
+): { onClose: () => void } {
   const onClose = overrides.onClose ?? vi.fn();
-  render(<ItemMenu items={overrides.items ?? items} anchor={anchor} onClose={onClose} />);
+  render(
+    <ItemMenu
+      items={overrides.items ?? items}
+      anchor={anchor}
+      hrefFor={overrides.hrefFor ?? ((item): string | undefined => (item.id === 'a' ? '/first' : undefined))}
+      onClose={onClose}
+    />,
+  );
   return { onClose };
 }
 
@@ -48,7 +57,7 @@ function copyIcon(name: RegExp): Element | null {
 
 describe('ItemMenu', () => {
   it('renders nothing when anchor is null', () => {
-    render(<ItemMenu items={items} anchor={null} onClose={vi.fn()} />);
+    render(<ItemMenu items={items} anchor={null} hrefFor={(): undefined => undefined} onClose={vi.fn()} />);
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
@@ -65,7 +74,14 @@ describe('ItemMenu', () => {
     expect(screen.getByText(label).getAttribute('title')).toBe(label);
   });
 
-  it('renders an entry with no copyText as disabled', () => {
+  it('renders an entry with a resolved href as a link', () => {
+    renderMenu();
+    const link = screen.getByRole('menuitem', { name: /Open first/ });
+    expect(link.tagName).toBe('A');
+    expect(link.getAttribute('href')).toBe('/first');
+  });
+
+  it('renders an entry that resolves to nothing and has no copyText as disabled', () => {
     renderMenu();
     const entry = screen.getByRole('menuitem', { name: /Nothing here/ });
     expect(entry.getAttribute('aria-disabled')).toBe('true');
@@ -85,6 +101,22 @@ describe('ItemMenu', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: /Copy me/ }));
     expect(writeText).toHaveBeenCalledWith('text-to-copy');
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Copied'));
+  });
+
+  it('copies from the icon, and follows the link elsewhere', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    mockClipboard(writeText);
+    const { onClose } = renderMenu({
+      items: [{ id: 'a', label: 'Both', copyText: 'both-text' }],
+      hrefFor: () => '/both',
+    });
+    await userEvent.click(copyIcon(/Both/)!);
+    expect(writeText).toHaveBeenCalledWith('both-text');
+    expect(onClose).not.toHaveBeenCalled();
+    writeText.mockClear();
+    await userEvent.click(screen.getByText('Both'));
+    expect(writeText).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('announces nothing when the clipboard write rejects', async () => {

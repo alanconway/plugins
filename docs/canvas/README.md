@@ -19,8 +19,8 @@ The panel has two modes, selected in the panel's **Settings** editor under **Ite
   frequently changing service or host relationships) where drawing by hand is not feasible.
 
 Nodes and edges can also carry presentation reported by the data itself: a severity status,
-badges, tooltips, and a per-item context menu. See
-[Data model](./model.md).
+badges, tooltips, and a per-item context menu. Items become links through
+the embedding application's link resolver — see [Data model](./model.md).
 
 See also technical docs related to this plugin:
 

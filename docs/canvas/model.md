@@ -44,6 +44,17 @@ Nodes can also carry presentation the data itself reports — `status`, `badges`
 `tooltip` and a context `menu` — which is independent of the threshold
 pipeline above.
 
+## Links
+
+Nodes, edges and menu entries become links through the embedding application, not the dashboard.
+An item's `attributes` are handed to the link resolver the host installs with
+`LinkResolverProvider` from `@perses-dev/plugin-system`, and whatever URL comes back is sanitized
+and rendered as an ordinary anchor that opens in a new tab. Left-click follows the link; right-click
+opens a node's context menu. A node's own `url` is used only when the resolver returns nothing.
+
+Without a resolver — the normal case for a standalone Perses server — items are simply not links.
+There is no fallback navigation.
+
 ## Legend specification
 
 ```yaml
