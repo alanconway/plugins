@@ -67,6 +67,7 @@ const nodes: NodeSpec[] = [
     badges: [{ text: '1' }, { text: 'start' }],
     tooltip: '1 result',
     attributes: { selector: 'deployment' },
+    url: '/authored/deployments',
     menu: [{ id: 'd-1', label: 'All deployments', badges: [{ text: '1' }], attributes: { selector: 'deployment' } }],
   }),
   node('ReplicaSet', {
@@ -82,7 +83,8 @@ const nodes: NodeSpec[] = [
     attributes: { selector: 'pod' },
     menu: [
       { id: 'p-1', label: 'Pods in namespace', badges: [{ text: '17' }], attributes: { selector: 'pod' } },
-      { id: 'p-2', label: 'Copy selector', copyText: 'pod{namespace="demo"}' },
+      // Resolves to a link AND offers a copy: both affordances at once.
+      { id: 'p-2', label: 'Copy selector', copyText: 'pod{namespace="demo"}', attributes: { selector: 'pod' } },
     ],
   }),
   node('Event', { status: 'info', badges: [{ text: '42', status: 'info' }], attributes: { selector: 'event' } }),
@@ -93,13 +95,16 @@ const nodes: NodeSpec[] = [
     menu: [{ id: 'a-1', label: 'Firing alerts', attributes: { selector: 'alert' } }],
   }),
   node('Log', {
+    // Resolvable attributes and an authored url: the host's URL must win.
+    url: '/authored/logs',
+    attributes: { selector: 'log' },
     menu: [{ id: 'l-1', label: 'Pod logs', attributes: { selector: 'log' } }],
   }),
   ...KINDS.slice(6).map((kind) => node(kind, { badges: [{ text: '1' }] })),
 ];
 
 const edges: EdgeSpec[] = [
-  { id: 'e1', source: 'Deployment', target: 'ReplicaSet', label: 'owns' },
+  { id: 'e1', source: 'Deployment', target: 'ReplicaSet', label: 'owns', attributes: { relation: 'own' } },
   { id: 'e2', source: 'ReplicaSet', target: 'Pod', label: 'owns' },
   { id: 'e3', source: 'Pod', target: 'Event', label: 'reports' },
   // Two relationships between the same pair: they must stay distinguishable.
@@ -119,12 +124,11 @@ function resolveLink(item: LinkableItem): string | undefined {
   return typeof selector === 'string' ? `/search?q=${selector}` : undefined;
 }
 
-function renderGraph(): void {
+function renderGraph(withResolver = true): void {
+  const panel = <CanvasPanel spec={spec} queryResults={[]} contentDimensions={{ width: 800, height: 600 }} />;
   render(
     <ChartsProvider chartsTheme={testChartsTheme}>
-      <LinkResolverProvider resolveLink={resolveLink}>
-        <CanvasPanel spec={spec} queryResults={[]} contentDimensions={{ width: 800, height: 600 }} />
-      </LinkResolverProvider>
+      {withResolver ? <LinkResolverProvider resolveLink={resolveLink}>{panel}</LinkResolverProvider> : panel}
     </ChartsProvider>,
   );
 }
@@ -173,6 +177,37 @@ describe('CanvasPanel with a data-shaped graph', () => {
   it('does not link a node the host declines', () => {
     renderGraph();
     expect(nodeLabel('Metric').closest('a')).toBeNull();
+  });
+
+  it('renders attributes-carrying items inert without a resolver: no href, no pointer cursor', () => {
+    renderGraph(false);
+    // Nodes, menu entries and edges carrying attributes: none of them is a link.
+    expect(nodeLabel('Pod').closest('a')).toBeNull();
+    // Log has attributes and an authored url: with no host only the authored url navigates.
+    expect(nodeLabel('Log').closest('a')?.getAttribute('href')).toBe('/authored/logs');
+    expect(nodeLabel('Event').closest('a')).toBeNull();
+    for (const owns of screen.getAllByText('owns')) expect(owns.closest('a')).toBeNull();
+    fireEvent.contextMenu(nodeLabel('Deployment'));
+    expect(screen.getByText('All deployments').closest('a')).toBeNull();
+  });
+
+  it('never links an edge, whose attributes stay inert in this PR', () => {
+    renderGraph();
+    for (const owns of screen.getAllByText('owns')) expect(owns.closest('a')).toBeNull();
+  });
+
+  it('prefers the host resolution over the authored url', () => {
+    renderGraph();
+    expect(nodeLabel('Log').closest('a')?.getAttribute('href')).toBe('/search?q=log');
+  });
+
+  it('renders a resolved copyText entry as a link with both affordances at once', () => {
+    renderGraph();
+    fireEvent.contextMenu(nodeLabel('Pod'));
+    const copy = screen.getByRole('menuitem', { name: /Copy selector/ });
+    expect(copy.tagName).toBe('A');
+    expect(copy.getAttribute('href')).toBe('/search?q=pod');
+    expect(copy.querySelector('[data-testid="ContentCopyIcon"]')).not.toBeNull();
   });
 
   it('opens a menu listing the item’s entries on right click', async () => {

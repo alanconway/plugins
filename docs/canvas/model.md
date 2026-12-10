@@ -46,14 +46,18 @@ pipeline above.
 
 ## Links
 
-Nodes, edges and menu entries become links through the embedding application, not the dashboard.
+Nodes and menu entries become links through the embedding application, not the dashboard.
 An item's `attributes` are handed to the link resolver the host installs with
 `LinkResolverProvider` from `@perses-dev/plugin-system`, and whatever URL comes back is sanitized
 and rendered as an ordinary anchor that opens in a new tab. Left-click follows the link; right-click
-opens a node's context menu. A node's own `url` is used only when the resolver returns nothing.
+opens a node's context menu. A resolver URL wins over a node's authored `url`, which is used only
+when the resolver returns nothing. A menu entry with both `copyText` and a resolved link offers both:
+the entry follows the link and its copy icon copies.
 
-Without a resolver — the normal case for a standalone Perses server — items are simply not links.
-There is no fallback navigation.
+Edges are not linked: an edge's `attributes` are carried but inert.
+
+Without a resolver — the normal case for a standalone Perses server — there is no data-driven
+navigation; only authored `url`s navigate.
 
 ## Legend specification
 
@@ -129,20 +133,21 @@ copyText: <string> # Optional
 attributes: <map[string]any> # Optional
 ```
 
-An entry copies when it has `copyText`, and is otherwise shown disabled. Links resolved from
-`attributes` are a planned follow-up (see "Links" below).
+An entry copies when it has `copyText`, follows the link a host resolves from its `attributes`
+(see "Links" below), and is otherwise shown disabled.
 
 ## Links
 
-Navigation today comes from authored configuration: a node's `url` (opened on click, with any
-`{{variable}}` interpolated, and rejected unless it uses a safe scheme). The `attributes` maps on
-nodes, edges and menu items are different: they are source-specific data carried through for the
-**embedding application** — the host that renders the Perses dashboard — and the panel never
-interprets them. A planned link-resolver extension point will let a host turn `attributes` into
-real links (rendered as ordinary `<a>` elements, so hover preview, middle-click and
-open-in-new-tab all work); until it lands, `attributes` are inert and only authored `url`s
-navigate. In a standalone Perses server there is no embedding application, so even after it
-lands, data-driven navigation appears only when one is present.
+A node's authored `url` is opened on click, with any `{{variable}}` interpolated, and rejected
+unless it uses a safe scheme. The `attributes` maps on nodes, edges and menu items are different:
+they are source-specific data carried through for the **embedding application** — the host that
+renders the Perses dashboard — and the panel never interprets them. The host installs a
+`LinkResolverProvider`, whose resolver turns a node's or menu entry's `attributes` into a URL. The
+URL is sanitized and interpolated like an authored `url`, and takes precedence over it. Resolved
+items are ordinary `<a>` elements, so hover preview, middle-click and open-in-new-tab all work.
+
+In a standalone Perses server there is no embedding application: `attributes` stay inert and only
+authored `url`s navigate. Edge `attributes` are inert even under a host.
 
 ## Edge specification
 
