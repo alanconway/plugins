@@ -11,16 +11,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { Typography } from '@mui/material';
 import type { ThresholdOptions } from '@perses-dev/components';
 import { useChartsTheme } from '@perses-dev/components';
-import type { TimeSeries } from '@perses-dev/spec';
+import type { PanelData } from '@perses-dev/plugin-system';
+import type { GraphData, TimeSeries, TimeSeriesData } from '@perses-dev/spec';
 import type { MouseEvent, ReactElement } from 'react';
 import { useCallback, useMemo } from 'react';
 
 import { useZoomContext, ZoomProvider } from '../../contexts/ZoomContext';
 import { useGraphLayout } from '../../hooks/useGraphLayout';
 import { useZoom } from '../../hooks/useZoom';
-import type { CanvasProps, CanvasSpec } from '../../model';
+import type { CanvasProps, CanvasSpec, QueryData } from '../../model';
+import { graphDataToGeneratedGraph } from '../../utils/graphData';
 import { buildGraphFromQueries } from '../../utils/graphGeneration';
 import { scaleFromThresholds } from '../../utils/panelUtils';
 import { nodeBoundingBox } from '../../utils/resizeUtils';
@@ -41,6 +44,8 @@ const LEGEND_MARGIN = 8;
 const LEGEND_GAP = 8;
 
 interface PanelSvgProps {
+  /** A data-driven graph (generated) exists but has no nodes: show a notice instead of a blank canvas. */
+  isEmptyGraph: boolean;
   svgRef: (node: SVGSVGElement | null) => void;
   containerRef: (node: HTMLElement | null) => void;
   spec: CanvasSpec;
@@ -60,6 +65,7 @@ function PanelSvg({
   paletteColors,
   seriesByItemId,
   reverseSeriesByItemId,
+  isEmptyGraph,
 }: PanelSvgProps): ReactElement {
   const { transform, isPanning, fitView, resetPan, zoomIn, zoomOut, canZoomIn, canZoomOut } = useZoomContext();
 
@@ -139,6 +145,24 @@ function PanelSvg({
 
   const svgStyle = useMemo(() => ({ ...SVG_STYLE_BASE, cursor: isPanning ? 'grabbing' : 'grab' }), [isPanning]);
 
+  // Overlay, not replacement: the empty canvas below still pan/zooms and shows backgrounds.
+  const emptyNotice = isEmptyGraph ? (
+    <Typography
+      component="output"
+      variant="body2"
+      sx={{
+        position: 'absolute',
+        inset: 0,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        pointerEvents: 'none',
+      }}
+    >
+      Graph is empty.
+    </Typography>
+  ) : null;
+
   return (
     <div ref={containerRef} style={{ position: 'relative', width, height }}>
       <svg ref={svgRef} width={width} height={height} style={svgStyle} onDoubleClick={handleDoubleClick}>
@@ -184,6 +208,7 @@ function PanelSvg({
           />
         ) : null}
       </svg>
+      {emptyNotice}
       <ZoomControls
         onZoomIn={zoomIn}
         onZoomOut={zoomOut}
@@ -196,6 +221,14 @@ function PanelSvg({
   );
 }
 
+function isTimeSeriesResult(result: PanelData<QueryData>): result is PanelData<TimeSeriesData> {
+  return 'series' in result.data;
+}
+
+function isGraphResult(result: PanelData<QueryData>): result is PanelData<GraphData> {
+  return result.definition.kind === 'GraphQuery';
+}
+
 export function CanvasPanel(props: CanvasProps): ReactElement | null {
   const { queryResults, spec } = props;
   const chartsTheme = useChartsTheme();
@@ -204,7 +237,8 @@ export function CanvasPanel(props: CanvasProps): ReactElement | null {
   const seriesByQueryIndex = useMemo(() => {
     const map = new Map<number, TimeSeries>();
     queryResults.forEach((result, i) => {
-      const first = result.data.series[0];
+      // A GraphQuery result carries no series; indices still follow the position in queryResults.
+      const first = 'series' in result.data ? result.data.series[0] : undefined;
       if (first) {
         map.set(i, first);
       }
@@ -212,12 +246,18 @@ export function CanvasPanel(props: CanvasProps): ReactElement | null {
     return map;
   }, [queryResults]);
 
-  // Data-driven mode: derive nodes/edges from query results on every refresh.
+  // Data-driven mode: derive nodes/edges from query results on every refresh. A GraphQuery result
+  // is the graph itself and wins over generating one from time series.
   const generation = spec.graphGeneration;
-  const generated = useMemo(
-    () => (generation?.enabled ? buildGraphFromQueries(generation, queryResults, spec.nodeDefaultSize) : undefined),
-    [generation, queryResults, spec.nodeDefaultSize],
-  );
+  const generated = useMemo(() => {
+    const graphResult = queryResults.find(isGraphResult);
+    if (graphResult) {
+      return graphDataToGeneratedGraph(graphResult.data, spec.nodeDefaultSize);
+    }
+    return generation?.enabled
+      ? buildGraphFromQueries(generation, queryResults.filter(isTimeSeriesResult), spec.nodeDefaultSize)
+      : undefined;
+  }, [generation, queryResults, spec.nodeDefaultSize]);
 
   const effectiveSpec = useGraphLayout(spec, generated, props.contentDimensions);
 
@@ -252,6 +292,7 @@ export function CanvasPanel(props: CanvasProps): ReactElement | null {
         paletteColors={paletteColors}
         seriesByItemId={generated?.seriesByItemId}
         reverseSeriesByItemId={generated?.reverseSeriesByItemId}
+        isEmptyGraph={generated !== undefined && generated.nodes.length === 0}
       />
     </ZoomProvider>
   );
