@@ -15,7 +15,7 @@ import { useTheme } from '@mui/material';
 import { useChartsTheme } from '@perses-dev/components';
 import { useMemo } from 'react';
 
-import type { ItemStatus } from '../model';
+import type { GraphStatus } from '../model';
 
 export interface CanvasTheme {
   palette: string[];
@@ -31,7 +31,7 @@ export interface CanvasTheme {
   nodeStroke: string;
   nodeDefaultFill: string;
   /** Colour of each data-reported severity. */
-  status: Record<ItemStatus, string>;
+  status: Record<GraphStatus, string>;
   /** Readable text colour on `background`, following the MUI theme's contrast rules. */
   contrastText: (background: string) => string;
 }

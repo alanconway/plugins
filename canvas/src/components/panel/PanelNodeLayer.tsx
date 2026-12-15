@@ -20,7 +20,7 @@ import type { ReactElement } from 'react';
 import { useCallback, useMemo, useState } from 'react';
 
 import { useCanvasTheme } from '../../hooks/useCanvasTheme';
-import type { CanvasSpec, Menu, NodeSpec } from '../../model';
+import type { CanvasSpec, GraphMenu, NodeSpec } from '../../model';
 import { colorFromThresholds, interpolateLabel } from '../../utils/panelUtils';
 import { NodeRenderer } from '../shared/NodeRenderer';
 import { ItemMenu } from './ItemMenu';
@@ -53,7 +53,7 @@ interface PanelNodeProps {
   fillOverride: string | undefined;
   /** The node's url with dashboard variables interpolated, if it is safe to follow. */
   href: string | undefined;
-  onOpenMenu: (menu: Menu, at: { x: number; y: number }, viaKeyboard?: boolean) => void;
+  onOpenMenu: (menu: GraphMenu, at: { x: number; y: number }, viaKeyboard?: boolean) => void;
 }
 
 function PanelNode({
@@ -188,13 +188,13 @@ export function PanelNodeLayer({
   const variableValues = useAllVariableValues();
   const { connection: fallbackColor, nodeDefaultFill } = useCanvasTheme();
   const [menu, setMenu] = useState<{
-    menu: Menu;
+    menu: GraphMenu;
     at: { x: number; y: number };
     viaKeyboard: boolean;
   } | null>(null);
 
   const handleOpenMenu = useCallback(
-    (nodeMenu: Menu, at: { x: number; y: number }, viaKeyboard = false): void => {
+    (nodeMenu: GraphMenu, at: { x: number; y: number }, viaKeyboard = false): void => {
       const items = nodeMenu.items.map((item) => ({
         ...item,
         url: resolveUrl(item.url, variableValues),

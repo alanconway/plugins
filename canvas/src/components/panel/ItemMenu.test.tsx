@@ -16,7 +16,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
 import type { CanvasTheme } from '../../hooks/useCanvasTheme';
-import type { MenuItem } from '../../model';
+import type { GraphMenuItem } from '../../model';
 import { ItemMenu } from './ItemMenu';
 
 vi.mock('../../hooks/useCanvasTheme', () => ({
@@ -27,7 +27,7 @@ vi.mock('../../hooks/useCanvasTheme', () => ({
     }) as CanvasTheme,
 }));
 
-const items: MenuItem[] = [
+const items: GraphMenuItem[] = [
   { label: 'Open first', url: 'https://example.com/a', badges: [{ text: '12', status: 'error' }] },
   { label: 'Open second', url: 'https://example.com/b' },
   { label: 'Nothing here' },
@@ -35,7 +35,7 @@ const items: MenuItem[] = [
 
 const anchor = { x: 10, y: 20 };
 
-function renderMenu(overrides: { items?: MenuItem[]; onClose?: () => void } = {}): { onClose: () => void } {
+function renderMenu(overrides: { items?: GraphMenuItem[]; onClose?: () => void } = {}): { onClose: () => void } {
   const onClose = overrides.onClose ?? vi.fn();
   render(<ItemMenu items={overrides.items ?? items} anchor={anchor} onClose={onClose} />);
   return { onClose };

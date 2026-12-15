@@ -13,9 +13,11 @@
 
 import type { FormatOptions, ThresholdOptions } from '@perses-dev/components';
 import type { PanelProps, LegendSpecOptions, OptionsEditorProps } from '@perses-dev/plugin-system';
-import type { TimeSeriesData } from '@perses-dev/spec';
+import type { GraphBadge, GraphData, GraphMenu, GraphMenuItem, GraphStatus, TimeSeriesData } from '@perses-dev/spec';
 
-export type QueryData = TimeSeriesData;
+export type { GraphBadge, GraphMenu, GraphMenuItem, GraphStatus };
+
+export type QueryData = TimeSeriesData | GraphData;
 
 export interface Point {
   x: number;
@@ -33,34 +35,6 @@ export interface QueryColorSettings {
 }
 
 export type LabelPosition = 'above' | 'below' | 'left' | 'right' | 'center';
-
-/** Severity of an item, as reported by the data rather than derived from a threshold. */
-export type ItemStatus = 'ok' | 'info' | 'warning' | 'error';
-
-/** A small caption drawn beside a node's label, e.g. a count or a severity tally. */
-export interface Badge {
-  text: string;
-  status?: ItemStatus;
-}
-
-/**
- * One entry of an item's context menu. Entries come from the data, not from dashboard
- * configuration, so a source can offer as many drill-downs per item as it has.
- */
-export interface MenuItem {
-  label: string;
-  badges?: Badge[];
-  /** Link followed when the entry is clicked; the user may open it in a new tab. Dashboard variables are interpolated. */
-  url?: string;
-  /** Passed to the host's link resolver; never rendered. */
-  attributes?: Record<string, unknown>;
-}
-
-/** An item's context menu: an optional header above the entries its data supplied. */
-export interface Menu {
-  title?: string;
-  items: MenuItem[];
-}
 
 /**
  * How node positions are computed. 'force' is the deterministic force simulation; 'top-down' and
@@ -95,10 +69,10 @@ export interface NodeSpec {
   /** When `threshold`, the node's base size is scaled by the `nodeThresholdSizes` steps. */
   sizeMode?: 'fixed' | 'threshold';
   /** Severity reported by the data; non-ok flags the node with a glyph badge on its top-left corner. */
-  status?: ItemStatus;
-  badges?: Badge[];
+  status?: GraphStatus;
+  badges?: GraphBadge[];
   tooltip?: string;
-  menu?: Menu;
+  menu?: GraphMenu;
   /** Passed to the host's link resolver; never rendered. */
   attributes?: Record<string, unknown>;
 }

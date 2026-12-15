@@ -16,7 +16,7 @@ import LinkVariant from 'mdi-material-ui/LinkVariant';
 import type { ReactElement } from 'react';
 
 import { useCanvasTheme } from '../../hooks/useCanvasTheme';
-import type { Badge, MenuItem } from '../../model';
+import type { GraphBadge, GraphMenuItem } from '../../model';
 
 const MENU_ITEM_STYLE = { maxWidth: 420 } as const;
 // A disabled entry has pointer-events: none, which would also stop the label's title from showing.
@@ -36,7 +36,7 @@ const LINK_ICON_STYLE = { mr: 1, opacity: 0.6 } as const;
 export interface ItemMenuProps {
   /** Header shown above the entries. */
   title?: string;
-  items: MenuItem[];
+  items: GraphMenuItem[];
   /** Where to open, in client coordinates. `null` keeps the menu closed. */
   anchor: { x: number; y: number } | null;
   onClose: () => void;
@@ -44,7 +44,7 @@ export interface ItemMenuProps {
   autoFocus?: boolean;
 }
 
-function BadgeChips({ badges }: { badges: Badge[] }): ReactElement {
+function BadgeChips({ badges }: { badges: GraphBadge[] }): ReactElement {
   const theme = useCanvasTheme();
   return (
     <Stack direction="row" spacing={0.5}>
