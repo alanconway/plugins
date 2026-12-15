@@ -12,15 +12,13 @@
 // limitations under the License.
 
 import { Tooltip } from '@mui/material';
-import { sanitizeUrl } from '@perses-dev/components';
-import type { VariableStateMap } from '@perses-dev/components';
-import { replaceVariablesInString, useAllVariableValues } from '@perses-dev/plugin-system';
 import type { TimeSeries } from '@perses-dev/spec';
 import type { ReactElement } from 'react';
 import { useCallback, useMemo, useState } from 'react';
 
 import { useCanvasTheme } from '../../hooks/useCanvasTheme';
 import type { CanvasSpec, Menu, NodeSpec } from '../../model';
+import { useItemHref } from '../../utils/itemLinks';
 import { colorFromThresholds, interpolateLabel } from '../../utils/panelUtils';
 import { NodeRenderer } from '../shared/NodeRenderer';
 import { ItemMenu } from './ItemMenu';
@@ -34,15 +32,6 @@ interface FocusProps {
   'aria-label'?: string;
   'aria-haspopup'?: 'menu';
   onKeyDown?: (event: React.KeyboardEvent<Element>) => void;
-}
-
-/**
- * Expands dashboard variables in a url, then keeps it only if it is safe to follow. The check comes
- * last because a variable can supply the scheme (e.g. javascript:).
- */
-function resolveUrl(url: string | undefined, variableValues: VariableStateMap): string | undefined {
-  if (!url) return undefined;
-  return sanitizeUrl(replaceVariablesInString(url, variableValues)) || undefined;
 }
 
 interface PanelNodeProps {
@@ -185,7 +174,7 @@ export function PanelNodeLayer({
   seriesByItemId,
 }: PanelNodeLayerProps): ReactElement {
   const nodes = useMemo(() => spec.nodes ?? [], [spec.nodes]);
-  const variableValues = useAllVariableValues();
+  const itemHref = useItemHref();
   const { connection: fallbackColor, nodeDefaultFill } = useCanvasTheme();
   const [menu, setMenu] = useState<{
     menu: Menu;
@@ -197,11 +186,11 @@ export function PanelNodeLayer({
     (nodeMenu: Menu, at: { x: number; y: number }, viaKeyboard = false): void => {
       const items = nodeMenu.items.map((item) => ({
         ...item,
-        url: resolveUrl(item.url, variableValues),
+        url: itemHref('menu-item', { label: item.label, attributes: item.attributes }, item.url),
       }));
       setMenu({ menu: { ...nodeMenu, items }, at, viaKeyboard });
     },
-    [variableValues],
+    [itemHref],
   );
 
   const handleCloseMenu = useCallback((): void => setMenu(null), []);
@@ -229,7 +218,7 @@ export function PanelNodeLayer({
             fillOverride = colorFromThresholds(lastValue, spec.thresholds, paletteColors, fallbackColor);
           }
         }
-        const href = resolveUrl(node.url, variableValues);
+        const href = itemHref('node', { label: node.label, attributes: node.attributes }, node.url);
         return (
           <PanelNode
             key={node.id}

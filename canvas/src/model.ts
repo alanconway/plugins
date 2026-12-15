@@ -145,7 +145,7 @@ export interface EdgeSpec {
   /** Static caption, as opposed to the value-interpolated label templates above. */
   label?: string;
   tooltip?: string;
-  /** Passed to the host's link resolver; never rendered. */
+  /** Source-specific data carried for the embedding application; never rendered, and never offered to the link resolver (edges are not linkable). */
   attributes?: Record<string, unknown>;
 }
 

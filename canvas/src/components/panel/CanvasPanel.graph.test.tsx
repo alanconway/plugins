@@ -13,6 +13,8 @@
 
 import { ChartsProvider, testChartsTheme } from '@perses-dev/components';
 import type { VariableStateMap } from '@perses-dev/components';
+import type { LinkableItem, LinkResolver } from '@perses-dev/plugin-system';
+import { LinkResolverProvider } from '@perses-dev/plugin-system';
 import type * as PluginSystemModule from '@perses-dev/plugin-system';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
@@ -101,7 +103,7 @@ const nodes: NodeSpec[] = [
 const edges: EdgeSpec[] = [
   { id: 'e1', source: 'Deployment', target: 'ReplicaSet', label: 'owns' },
   { id: 'e2', source: 'ReplicaSet', target: 'Pod', label: 'owns' },
-  { id: 'e3', source: 'Pod', target: 'Event', label: 'reports' },
+  { id: 'e3', source: 'Pod', target: 'Event', label: 'reports', attributes: { selector: 'reports' } },
   // Two relationships between the same pair: they must stay distinguishable.
   { id: 'e4', source: 'Pod', target: 'Alert', label: 'alerts on' },
   { id: 'e5', source: 'Pod', target: 'Alert', label: 'silenced by' },
@@ -114,12 +116,13 @@ const edges: EdgeSpec[] = [
 
 const spec: CanvasSpec = { nodes, edges };
 
-function renderGraph(): ReturnType<typeof render> {
-  return render(
+function renderGraph(resolveLink?: LinkResolver): ReturnType<typeof render> {
+  const panel = (
     <ChartsProvider chartsTheme={testChartsTheme}>
       <CanvasPanel spec={spec} queryResults={[]} contentDimensions={{ width: 800, height: 600 }} />
-    </ChartsProvider>,
+    </ChartsProvider>
   );
+  return render(resolveLink ? <LinkResolverProvider resolveLink={resolveLink}>{panel}</LinkResolverProvider> : panel);
 }
 
 function nodeLabel(id: string): HTMLElement {
@@ -211,6 +214,55 @@ describe('CanvasPanel with a data-shaped graph', () => {
       expect(replicaSet).toBeLessThan(pod);
       expect(pod).toBeLessThan(event);
     });
+  });
+});
+
+describe('CanvasPanel with a link resolver', () => {
+  it('does not link an attributes-only node or menu entry when no resolver is mounted', async () => {
+    renderGraph();
+    expect(nodeLabel('Event').closest('a')).toBeNull();
+    fireEvent.contextMenu(nodeLabel('Pod'));
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: /Pods in namespace/ })).toBeTruthy());
+    expect(screen.getByRole('menuitem', { name: /Pods in namespace/ }).getAttribute('href')).toBeNull();
+  });
+
+  it('links a node through the resolver using its attributes', () => {
+    renderGraph((item) => `https://example.com/${(item.attributes?.selector as string) ?? ''}`);
+    expect(nodeLabel('Event').closest('a')?.getAttribute('href')).toBe('https://example.com/event');
+  });
+
+  it('links a menu entry through the resolver using its attributes', async () => {
+    renderGraph((item) => `https://example.com/${(item.attributes?.selector as string) ?? ''}`);
+    fireEvent.contextMenu(nodeLabel('Pod'));
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: /Pods in namespace/ })).toBeTruthy());
+    expect(screen.getByRole('menuitem', { name: /Pods in namespace/ }).getAttribute('href')).toBe(
+      'https://example.com/pod',
+    );
+  });
+
+  it("passes the node's role, label and attributes to the resolver, with no id key", () => {
+    const seen: LinkableItem[] = [];
+    renderGraph((item) => {
+      if (item.label === 'Event') seen.push(item);
+      return undefined;
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ role: 'node', label: 'Event', attributes: { selector: 'event' } });
+    expect(seen[0]).not.toHaveProperty('id');
+  });
+
+  it('never links an edge, even with a resolver mounted', () => {
+    renderGraph(() => 'https://example.com/edge');
+    expect(screen.getAllByText('owns')[0]?.closest('a')).toBeNull();
+  });
+
+  it("never offers an edge's attributes to the resolver", () => {
+    const seen: LinkableItem[] = [];
+    renderGraph((item) => {
+      seen.push(item);
+      return undefined;
+    });
+    expect(seen.some((item) => item.attributes?.selector === 'reports')).toBe(false);
   });
 });
 

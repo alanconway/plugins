@@ -12,6 +12,8 @@
 // limitations under the License.
 
 import type { VariableStateMap } from '@perses-dev/components';
+import type { LinkResolver } from '@perses-dev/plugin-system';
+import { LinkResolverProvider } from '@perses-dev/plugin-system';
 import type * as PluginSystemModule from '@perses-dev/plugin-system';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -44,15 +46,16 @@ vi.mock('../../hooks/useCanvasTheme', () => ({
   }),
 }));
 
-function renderNodeSpec(node: Partial<NodeSpec>): void {
+function renderNodeSpec(node: Partial<NodeSpec>, resolveLink?: LinkResolver): void {
   const spec: CanvasSpec = {
     nodes: [{ id: 'node', position: { x: 0, y: 0 }, width: 40, height: 40, kind: 'text', label: 'node', ...node }],
   };
-  render(
+  const layer = (
     <svg>
       <PanelNodeLayer spec={spec} seriesByQueryIndex={new Map()} k={1} paletteColors={[]} />
-    </svg>,
+    </svg>
   );
+  render(resolveLink ? <LinkResolverProvider resolveLink={resolveLink}>{layer}</LinkResolverProvider> : layer);
 }
 
 describe('PanelNodeLayer', () => {
@@ -174,5 +177,35 @@ describe('PanelNodeLayer', () => {
     renderNodeSpec({ menu: { items: [] } });
     fireEvent.click(screen.getByText('node'));
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('still links a node to its authored url when no resolver is mounted', () => {
+    renderNodeSpec({ url: 'https://example.com/authored' });
+    expect(screen.getByText('node').closest('a')?.getAttribute('href')).toBe('https://example.com/authored');
+  });
+
+  it('links a node to the resolver url, overriding its authored url', () => {
+    renderNodeSpec({ url: 'https://example.com/authored' }, () => 'https://example.com/resolved');
+    expect(screen.getByText('node').closest('a')?.getAttribute('href')).toBe('https://example.com/resolved');
+  });
+
+  it("falls back to a node's authored url when the resolver declines", () => {
+    renderNodeSpec({ url: 'https://example.com/authored' }, () => undefined);
+    expect(screen.getByText('node').closest('a')?.getAttribute('href')).toBe('https://example.com/authored');
+  });
+
+  it('resolves a menu entry through the resolver, overriding its authored url', () => {
+    renderNodeSpec(
+      { menu: { items: [{ label: 'Entry', url: 'https://example.com/authored' }] } },
+      () => 'https://example.com/resolved',
+    );
+    fireEvent.contextMenu(screen.getByText('node'));
+    expect(screen.getByRole('menuitem', { name: /Entry/ }).getAttribute('href')).toBe('https://example.com/resolved');
+  });
+
+  it("falls back to a menu entry's authored url when the resolver declines", () => {
+    renderNodeSpec({ menu: { items: [{ label: 'Entry', url: 'https://example.com/authored' }] } }, () => undefined);
+    fireEvent.contextMenu(screen.getByText('node'));
+    expect(screen.getByRole('menuitem', { name: /Entry/ }).getAttribute('href')).toBe('https://example.com/authored');
   });
 });

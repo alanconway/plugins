@@ -94,8 +94,8 @@ badges:
 - <Badge specification> # Optional. Drawn in a row on the node's bottom-right corner
 tooltip: <string> # Optional. Plain text shown on hover and keyboard focus
 menu: <Menu specification> # Optional. Context menu, opened by right click
-# Source-specific data carried for the embedding application. Never rendered; opaque to the panel
-# (a planned link-resolver extension point will turn it into links — see "Links" below).
+# Source-specific data carried for the embedding application. Never rendered; opaque to the panel.
+# May be turned into a link by the embedding application's link resolver — see "Links" below.
 attributes: <map[string]any> # Optional
 ```
 
@@ -128,21 +128,29 @@ url: <string> # Optional
 attributes: <map[string]any> # Optional
 ```
 
-An entry with a `url` is a link; one without is shown disabled. Links resolved from `attributes` are a
-planned follow-up (see "Links" below).
+An entry with a `url`, or whose `attributes` the embedding application's link resolver turns into a
+URL, is a link; one with neither is shown disabled (see "Links" below).
 
 ## Links
 
-Navigation today comes from authored configuration: a node's `url` (opened on click) and a menu
-entry's `url`. Dashboard variables are interpolated into both (`$name`, `${name}`, `${name:format}`),
-and the result is rejected unless it uses a safe scheme, however the scheme was supplied. The
-`attributes` maps on nodes, edges and menu items are different: they are source-specific data carried
-through for the **embedding application** — the host that renders the Perses dashboard — and the
-panel never interprets them. A planned link-resolver extension point will let a host turn `attributes` into
-real links (rendered as ordinary `<a>` elements, so hover preview, middle-click and
-open-in-new-tab all work); until it lands, `attributes` are inert and only authored `url`s
-navigate. In a standalone Perses server there is no embedding application, so even after it
-lands, data-driven navigation appears only when one is present.
+A node's `url` and a menu entry's `url` are one way to link an item: authored directly in the data,
+opened on click, with dashboard variables interpolated (`$name`, `${name}`, `${name:format}`) and the
+result rejected unless it uses a safe scheme, however the scheme was supplied.
+
+The other way is the **embedding application** — the host that renders the Perses dashboard, such as
+a console — supplying a link resolver (`LinkResolverProvider`/`useLinkResolver` from
+`@perses-dev/plugin-system`). A node and a menu entry both offer their `attributes` (a source-specific
+payload, opaque to Canvas) to the resolver; **the resolver's URL wins over the item's authored `url`**,
+which is used only when the resolver returns nothing. Either source is interpolated and
+sanitized the same way before it can become an `href`. Resolved links render as ordinary `<a>`
+elements, so hover preview, middle-click and open-in-new-tab all work.
+
+Without a mounted provider, or when the resolver declines an item, there is no data-driven
+navigation: the item falls back to its authored `url`, or renders inertly if it has none. In a
+standalone Perses server there is no embedding application, so only authored `url`s ever navigate.
+
+Edges are not linkable: `EdgeSpec` has no `url` field and an edge's `attributes` are never offered to
+a resolver.
 
 ## Edge specification
 
