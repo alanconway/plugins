@@ -30,9 +30,17 @@ vi.mock('@perses-dev/plugin-system', async (importOriginal) => ({
 }));
 
 vi.mock('../../hooks/useCanvasTheme', () => ({
-  useCanvasTheme: (): Pick<CanvasTheme, 'connection' | 'nodeDefaultFill'> => ({
+  useCanvasTheme: (): Pick<
+    CanvasTheme,
+    'connection' | 'nodeDefaultFill' | 'background' | 'text' | 'nodeStroke' | 'status' | 'contrastText'
+  > => ({
     connection: '#000000',
     nodeDefaultFill: '#ffffff',
+    background: '#ffffff',
+    text: '#000000',
+    nodeStroke: '#000000',
+    status: { ok: '#00ff00', info: '#0000ff', warning: '#ffff00', error: '#ff0000' },
+    contrastText: (): string => '#000000',
   }),
 }));
 
@@ -48,12 +56,12 @@ function renderNodeSpec(node: Partial<NodeSpec>): void {
 }
 
 describe('PanelNodeLayer', () => {
-  it('links a node to its interpolated URL, leaving the choice of tab to the user', () => {
+  it('links a node to its interpolated URL, opening a new tab as before this PR', () => {
     renderNodeSpec({ url: 'https://$host/status' });
     const link = screen.getByText('node').closest('a');
     expect(link?.getAttribute('href')).toBe('https://example.com/status');
-    expect(link?.getAttribute('target')).toBeNull();
-    expect(link?.getAttribute('rel')).toBeNull();
+    expect(link?.getAttribute('target')).toBe('_blank');
+    expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
   it('links a node to a relative URL', () => {
@@ -100,6 +108,28 @@ describe('PanelNodeLayer', () => {
       key: 'ContextMenu',
     });
     expect(screen.getByRole('menuitem', { name: /First query/ })).toBeTruthy();
+  });
+
+  it('opens the menu from the keyboard of a linked node, whose focus is the anchor', () => {
+    renderNodeSpec({ url: 'https://example.com', menu: { items: [{ label: 'First query' }] } });
+    // Focus lands on the anchor, so the keyboard handler must be there too.
+    const stop = screen.getByText('node').closest('a');
+    expect(stop?.getAttribute('aria-haspopup')).toBe('menu');
+    fireEvent.keyDown(stop as Element, { key: 'F10', shiftKey: true });
+    expect(screen.getByRole('menuitem', { name: /First query/ })).toBeTruthy();
+  });
+
+  it('describes a tooltipped linked node by its focusable anchor', async () => {
+    renderNodeSpec({ url: 'https://example.com', tooltip: '17 results' });
+    const anchor = screen.getByText('node').closest('a') as Element;
+    // With describeChild the tooltip attaches to the child it wraps, which is the focusable
+    // anchor itself, not an unfocusable ancestor.
+    await waitFor(() => expect(anchor.getAttribute('title')).toBe('17 results'));
+  });
+
+  it('names a node by its status so screen readers can hear the severity', () => {
+    renderNodeSpec({ tooltip: '17 results', status: 'error' });
+    expect(screen.getByRole('img', { name: 'node (error)' })).toBeTruthy();
   });
 
   it('makes a tooltipped node focusable and shows the tooltip on focus', async () => {

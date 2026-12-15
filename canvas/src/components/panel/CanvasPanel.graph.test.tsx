@@ -183,11 +183,19 @@ describe('CanvasPanel with a data-shaped graph', () => {
     await waitFor(() => expect(screen.getAllByText('3 results').length).toBeGreaterThan(0));
   });
 
-  it('puts targets below sources under the top-down layout', () => {
+  it('puts targets below sources under the top-down layout', async () => {
+    // Start every node at the same position: the assertion must only pass once dagre applies its
+    // ranks, not because the authored positions already happen to be ordered (the layered layout
+    // loads asynchronously, so the test must wait for it).
+    const flatNodes = nodes.map((n) => {
+      const flat = { ...n };
+      flat.position = { x: 0, y: 0 };
+      return flat;
+    });
     render(
       <ChartsProvider chartsTheme={testChartsTheme}>
         <CanvasPanel
-          spec={{ nodes, edges, layout: { kind: 'top-down' } }}
+          spec={{ nodes: flatNodes, edges, layout: { kind: 'top-down' } }}
           queryResults={[]}
           contentDimensions={{ width: 800, height: 600 }}
         />
@@ -195,12 +203,14 @@ describe('CanvasPanel with a data-shaped graph', () => {
     );
 
     // Deployment owns ReplicaSet owns Pod, and Pod reports events: each target sits a rank lower.
-    const [deployment, replicaSet, pod, event] = ['Deployment', 'ReplicaSet', 'Pod', 'Event'].map((id) =>
-      translateY(nodeGroup(id)),
-    ) as [number, number, number, number];
-    expect(deployment).toBeLessThan(replicaSet);
-    expect(replicaSet).toBeLessThan(pod);
-    expect(pod).toBeLessThan(event);
+    await waitFor(() => {
+      const [deployment, replicaSet, pod, event] = ['Deployment', 'ReplicaSet', 'Pod', 'Event'].map((id) =>
+        translateY(nodeGroup(id)),
+      ) as [number, number, number, number];
+      expect(deployment).toBeLessThan(replicaSet);
+      expect(replicaSet).toBeLessThan(pod);
+      expect(pod).toBeLessThan(event);
+    });
   });
 });
 

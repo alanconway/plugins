@@ -27,6 +27,15 @@ import { ItemMenu } from './ItemMenu';
 
 const POINTER_STYLE = { cursor: 'pointer' };
 
+/** Keyboard and accessibility props for the element that takes focus: the anchor or the node group. */
+interface FocusProps {
+  tabIndex?: number;
+  role?: React.AriaRole;
+  'aria-label'?: string;
+  'aria-haspopup'?: 'menu';
+  onKeyDown?: (event: React.KeyboardEvent<Element>) => void;
+}
+
 /**
  * Expands dashboard variables in a url, then keeps it only if it is safe to follow. The check comes
  * last because a variable can supply the scheme (e.g. javascript:).
@@ -71,7 +80,7 @@ function PanelNode({
   // Keyboard equivalent of the context menu: Shift+F10 or the Menu key (and Enter on a node that
   // has no link to follow), opening at the node since there is no pointer position.
   const handleKeyDown = useCallback(
-    (event: React.KeyboardEvent<SVGGElement>): void => {
+    (event: React.KeyboardEvent<Element>): void => {
       if (!menu?.items.length) return;
       const isMenuKey = event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
       if (!isMenuKey && !(event.key === 'Enter' && href === undefined)) return;
@@ -83,28 +92,37 @@ function PanelNode({
   );
 
   const hasMenu = !!menu?.items.length;
-  const groupProps = useMemo(() => {
-    if (href === undefined && !hasMenu && !node.tooltip) return undefined;
-    const props: React.SVGProps<SVGGElement> = {};
-    if (href !== undefined || hasMenu) {
-      props.onContextMenu = handleContextMenu;
-      props.style = POINTER_STYLE;
+  // Keyboard focus lands on the anchor for a link, and otherwise on the node group itself, so the
+  // focusable element is also the one that carries the keyboard handler, menu semantics and tooltip
+  // description. The node's status is part of its name: severity is otherwise conveyed by colour
+  // and a decorative glyph alone, invisible to screen readers.
+  const name = labelOverride ?? node.label ?? node.id;
+  const accessibleName = node.status ? `${name} (${node.status})` : name;
+  // Deliberately narrow so the same props spread onto both the anchor and the node group: the
+  // generic SVGProps<SVGGElement> carries an SVGGElement ref that an anchor cannot accept.
+  const focusProps = useMemo((): FocusProps => {
+    if (href !== undefined) {
+      // The anchor is a focus stop already; it only needs the menu semantics and handler.
+      return hasMenu ? { 'aria-haspopup': 'menu' as const, onKeyDown: handleKeyDown } : {};
     }
-    // A link is already a focus stop (the wrapping anchor). Otherwise a node with a menu or tooltip
-    // needs its own, with a name, so keyboard users can reach it and screen readers announce it.
-    if (href === undefined) {
-      props.tabIndex = 0;
-      props.role = hasMenu ? 'button' : 'img';
-      props['aria-label'] = labelOverride ?? node.label ?? node.id;
-      if (hasMenu) {
-        props['aria-haspopup'] = 'menu';
-        props.onKeyDown = handleKeyDown;
-      }
-    } else if (hasMenu) {
+    // A node with a menu or tooltip needs its own focus stop, with a name, so keyboard users can
+    // reach it and screen readers announce it. A plain node stays unfocusable, as before.
+    if (!hasMenu && !node.tooltip) return {};
+    const props: FocusProps = {
+      tabIndex: 0,
+      role: hasMenu ? 'button' : 'img',
+      'aria-label': accessibleName,
+    };
+    if (hasMenu) {
+      props['aria-haspopup'] = 'menu';
       props.onKeyDown = handleKeyDown;
     }
     return props;
-  }, [href, hasMenu, node.tooltip, node.label, node.id, labelOverride, handleContextMenu, handleKeyDown]);
+  }, [href, hasMenu, node.tooltip, accessibleName, handleKeyDown]);
+  // Pointer affordances for anything that acts. When a tooltip wraps the node, focus sits on the
+  // wrapper below, so the node group keeps only the pointer props.
+  const pointerProps = href !== undefined || hasMenu ? { onContextMenu: handleContextMenu, style: POINTER_STYLE } : {};
+  const groupProps = node.tooltip === undefined ? { ...pointerProps, ...focusProps } : pointerProps;
 
   const rendered = (
     <NodeRenderer
@@ -117,19 +135,36 @@ function PanelNode({
     />
   );
 
-  // A real anchor with no target: it opens in this tab, and the user can choose a new one
-  // (middle-click, Ctrl/Cmd-click, context menu), as well as hover preview.
-  const linked = href === undefined ? rendered : <a href={href}>{rendered}</a>;
-
-  // Only tooltipped nodes are wrapped, so nodes without one keep today's DOM exactly. The <g> is
-  // required: the tooltip attaches its listeners and a ref to its child, and NodeRenderer is a
-  // component, not a host element.
-  return node.tooltip ? (
-    <Tooltip title={node.tooltip} placement="top" describeChild>
-      <g>{linked}</g>
+  const tooltipProps = { title: node.tooltip, placement: 'top' as const, describeChild: true };
+  if (node.tooltip === undefined) {
+    // Only tooltipped nodes get a wrapper, so nodes without one keep today's DOM exactly.
+    if (href !== undefined) {
+      // The same behaviour as before these features existed: a node url opens a new tab, safely.
+      return (
+        <a href={href} target="_blank" rel="noopener noreferrer" aria-label={accessibleName} {...focusProps}>
+          {rendered}
+        </a>
+      );
+    }
+    return rendered;
+  }
+  if (href !== undefined) {
+    // The Tooltip's child is the focusable element (the anchor here, the wrapper group below), so
+    // its listeners and description land where focus does.
+    return (
+      <Tooltip {...tooltipProps}>
+        <a href={href} target="_blank" rel="noopener noreferrer" aria-label={accessibleName} {...focusProps}>
+          {rendered}
+        </a>
+      </Tooltip>
+    );
+  }
+  // The wrapper takes focus for a tooltipped linkless node, so the tooltip describes the focusable
+  // element itself, not an unfocusable ancestor of it.
+  return (
+    <Tooltip {...tooltipProps}>
+      <g {...focusProps}>{rendered}</g>
     </Tooltip>
-  ) : (
-    linked
   );
 }
 

@@ -47,7 +47,9 @@ export function NodeDecorations({ node }: NodeDecorationsProps): ReactElement | 
   const height = BADGE_HEIGHT;
 
   return (
-    <g style={NO_INTERACTION_STYLE}>
+    // The status already forms part of the node's accessible name and badges are decorative
+    // repetition of it, so none of this needs to be announced on its own account.
+    <g style={NO_INTERACTION_STYLE} aria-hidden>
       {placeBadges(node).map(({ badge, key, width, origin, glyph }) => {
         const fill = badge.status ? theme.status[badge.status] : theme.background;
         // A badge with no status is filled with the panel's own colour, so it needs a contrasting

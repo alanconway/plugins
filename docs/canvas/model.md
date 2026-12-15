@@ -73,7 +73,8 @@ label: <string> # Optional
 labelPosition: <enum = "above" | "below" | "left" | "right" | "center"> # Optional
 labelPadding: <number> # Optional. Must be >= 0
 icon: <string> # Optional. Icon name, used when kind is "icon"
-# Link opened when the node is clicked. Dashboard variables are interpolated.
+# Link opened when the node is clicked, in a new tab (the behaviour this panel has always had).
+# Dashboard variables are interpolated.
 url: <string> # Optional
 background: <string> # Optional. Hex color
 # Image URL. Must use https:// or be a data URI (data:image/png, jpeg, gif, webp, or avif).
