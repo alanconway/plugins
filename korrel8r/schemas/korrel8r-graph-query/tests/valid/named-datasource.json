@@ -1,0 +1,4 @@
+{
+  "kind": "Korrel8rGraphQuery",
+  "spec": { "startQuery": "mock:foo:x", "depth": 2, "datasource": { "kind": "Korrel8rDatasource", "name": "local" } }
+}

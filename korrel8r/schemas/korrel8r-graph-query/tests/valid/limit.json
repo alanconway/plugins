@@ -1,0 +1,1 @@
+{ "kind": "Korrel8rGraphQuery", "spec": { "startQuery": "k8s:Pod:{}", "depth": 2, "limit": 50 } }

@@ -1,0 +1,1 @@
+{ "kind": "Korrel8rDatasource", "spec": { "directUrl": "http://localhost:8080/api/v1alpha1", "timeoutSeconds": 120 } }
